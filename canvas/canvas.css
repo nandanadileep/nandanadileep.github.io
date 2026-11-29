@@ -648,3 +648,23 @@ body{background-image:radial-gradient(circle,#b7bfcb 1.15px,transparent 1.3px);b
 
 @media(max-width:700px){.is-home .canvas>.portrait-reveal{position:absolute;top:34px;right:20px;bottom:auto;left:auto;width:96px;height:110px;transform:none}.is-home .canvas>.portrait-reveal .portrait-frame{height:100%}}
 @media(max-width:360px){.is-home .canvas>.portrait-reveal{right:16px;width:88px}}
+
+/* Intro readability and emphasis: larger type, higher contrast, one accent. */
+.canvas .intro h1{font-family:'Instrument Serif',Georgia,serif;font-size:66px;font-weight:400;line-height:1.02;letter-spacing:-1.2px;color:#14181f;margin:0 0 26px}
+.bio-background{font-size:17px;line-height:1.6;color:#3a4049;margin-bottom:26px;max-width:560px}
+.bio-background p{margin:0 0 9px}
+.bio-background p:first-child{font-family:'Instrument Serif',Georgia,serif;font-size:31px;font-weight:400;line-height:1.2;letter-spacing:-.4px;color:#14181f;margin-bottom:16px}
+.bio-background strong{white-space:nowrap;font-weight:600;color:#1f2329;background:linear-gradient(transparent 60%,#f5dc65 60%);padding:0 2px}
+.bio-interests{font-size:17px;color:#4a505a;max-width:560px}
+.bio-background a,.bio-interests a,.bio-location a{color:#2447c4;border-bottom:1.5px solid #2447c459}
+.bio-background a:hover,.bio-interests a:hover,.bio-location a:hover{color:#102a85;border-color:#102a85}
+.bio-location{font-size:14px;color:#5b616b}
+@media(max-width:700px){.canvas .intro h1{font-size:44px;letter-spacing:-.8px}.bio-background{font-size:15px}.bio-background p:first-child{font-size:24px}.bio-interests{font-size:15px}}
+[data-theme=dark] .canvas .intro h1{color:#f6f8fb}
+[data-theme=dark] .bio-background{color:#cdd5e1}
+[data-theme=dark] .bio-background p:first-child{color:#f6f8fb}
+[data-theme=dark] .bio-background a,[data-theme=dark] .bio-interests a,[data-theme=dark] .bio-location a{color:#a9c0ff;border-bottom-color:#a9c0ff66}
+[data-theme=dark] .bio-background a:hover,[data-theme=dark] .bio-interests a:hover,[data-theme=dark] .bio-location a:hover{color:#e6d7a3;border-bottom-color:#baa974}
+[data-theme=dark] .bio-background strong{color:#fff;background:linear-gradient(transparent 60%,#f5dc6559 60%)}
+[data-theme=dark] .bio-interests{color:#b9c3d1}
+[data-theme=dark] .bio-location{color:#a3adbc}

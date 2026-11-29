@@ -286,7 +286,7 @@ def build(output, origin):
 <meta name="twitter:description" content="{escape(description,quote=True)}"><meta name="twitter:image" content="{origin}/assets/portrait.jpg">
 <script>try{{document.documentElement.dataset.theme=localStorage.getItem('portfolio-canvas-theme')==='dark'?'dark':'light'}}catch{{document.documentElement.dataset.theme='light'}}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;450;500;550;600;650;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Instrument+Sans:wght@400;450;500;550;600;650;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/site.css?v={version}"><script src="/assets/site.js?v={version}" defer></script>
 <script type="application/ld+json">{schema_json}</script>
 <noscript><style>.mobile-project-picker,.contact-tool,.theme-toggle{{display:none}}.is-work .project-sidebar{{display:flex;max-height:25vh;overflow:auto}}.is-work .work-browser{{min-height:0}}@media(max-width:700px){{.is-work .project-sidebar{{flex-direction:row;flex-wrap:wrap;gap:4px}}.project-sidebar a{{width:auto;padding:6px}}.project-nav-label{{display:none}}}}</style></noscript>'''
@@ -355,7 +355,7 @@ def build(output, origin):
 <meta name="twitter:description" content="{escape(notes_description,quote=True)}"><meta name="twitter:image" content="{origin}/assets/portrait.jpg">
 <script>try{{document.documentElement.dataset.theme=localStorage.getItem('portfolio-canvas-theme')==='dark'?'dark':'light'}}catch{{document.documentElement.dataset.theme='light'}}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;450;500;550;600;650;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Instrument+Sans:wght@400;450;500;550;600;650;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/site.css?v={version}"><script src="/assets/site.js?v={version}" defer></script>
 <script type="application/ld+json">{notes_schema}</script>
 <noscript><style>.mobile-project-picker,.contact-tool,.theme-toggle{{display:none}}</style></noscript>''')
@@ -426,7 +426,7 @@ def build(output, origin):
 <meta name="twitter:description" content="{escape(description,quote=True)}"><meta name="twitter:image" content="{origin}/assets/portrait.jpg">
 <script>try{{document.documentElement.dataset.theme=localStorage.getItem('portfolio-canvas-theme')==='dark'?'dark':'light'}}catch{{document.documentElement.dataset.theme='light'}}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;450;500;550;600;650;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Instrument+Sans:wght@400;450;500;550;600;650;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/site.css?v={version}"><script src="/assets/site.js?v={version}" defer></script>
 <script type="application/ld+json">{schema_json}</script>
 <noscript><style>.mobile-project-picker,.contact-tool,.theme-toggle{{display:none}}</style></noscript>'''
