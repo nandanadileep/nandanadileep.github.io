@@ -1,0 +1,44 @@
+<p>This is one of those GPU basics I think everyone working on inference should know. Where does the GPU keep its data, and how fast can it get that data to the units doing the math?</p>
+
+<h2>Where the GPU keeps data</h2>
+<p>An NVIDIA GPU has many streaming multiprocessors, or SMs. On GPUs with Tensor Cores, each SM has CUDA cores for general-purpose arithmetic like addition and multiplication, and Tensor Cores designed for matrix multiply-accumulate operations.</p>
+<p>Inside an SM, you’ll find three kinds of storage:</p>
+<ul>
+  <li><strong>Registers</strong> hold values private to each thread.</li>
+  <li><strong>Shared memory</strong> is managed by the programmer and lets threads in the same thread block exchange or reuse data.</li>
+  <li><strong>L1 cache</strong> is managed by hardware and serves accesses from that SM.</li>
+</ul>
+<p>Outside the SMs, a hardware-managed L2 cache is shared across the GPU. On GPUs equipped with high-bandwidth memory (HBM), HBM is the main device memory. Model weights and the key-value (KV) cache usually live there during inference. Intermediate activations can be stored in HBM too. While a kernel runs, the data it’s working on can also be in registers, shared memory, or caches. See the <a href="https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/">CUDA C++ Best Practices Guide</a>.</p>
+<p>As you get closer to the compute units, memory generally gets faster and holds less. I look at four things at each level:</p>
+<ul>
+  <li><strong>Capacity</strong> is how much data fits.</li>
+  <li><strong>Latency</strong> is how long an access takes.</li>
+  <li><strong>Bandwidth</strong> is how much data can move per second.</li>
+  <li><strong>Scope</strong> is who can access it, such as one thread, a thread block, or the whole GPU.</li>
+</ul>
+
+<h2>Moving data between the CPU and GPU</h2>
+<p>On many systems with discrete GPUs, data moves between the CPU and GPU over PCI Express (PCIe). The generation tells you the transfer rate per lane. The width tells you how many lanes the link uses. An x16 link has 16 lanes, and at the same generation it offers twice the peak bandwidth of an x8 link.</p>
+<p>Here are approximate rates for an x16 link in <strong>one direction</strong>:</p>
+<ul>
+  <li>PCIe 3.0 offers 15.75 GB/s.</li>
+  <li>PCIe 4.0 offers 31.5 GB/s.</li>
+  <li>PCIe 5.0 offers 63 GB/s.</li>
+  <li>PCIe 6.0 offers a nominal 128 GB/s before protocol overhead.</li>
+</ul>
+<p>The first three figures account for line encoding. Application transfers also incur protocol overhead. PCI-SIG quotes up to 256 GB/s for PCIe 6.0 x16 when counting both directions. See the <a href="https://pcisig.com/sites/default/files/files/PCIe_Specification_Webinar_Rev%206_FINAL_0.pdf">PCI-SIG data-rate comparison</a> and the <a href="https://pcisig.com/pci-express-6.0-specification">PCIe 6.0 specification overview</a>.</p>
+<p>Ordinary host RAM is <strong>pageable</strong>. With <strong>pinned memory</strong>, the operating system keeps the physical pages resident. The GPU can use direct memory access (DMA) to transfer data to or from those pages without a copy through an intermediate pinned buffer. That reduces overhead and helps you get closer to the bandwidth the link already offers. See <a href="https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html#pinned-memory">NVIDIA’s guide to pinned memory</a>.</p>
+
+<h2>Moving data between GPUs</h2>
+<p>GPUs can exchange data over PCIe. On supported hardware, NVIDIA’s NVLink provides higher bandwidth for GPU-to-GPU transfers. NVSwitch connects NVLinks so that multiple GPUs can communicate through a switched fabric. See the <a href="https://docs.nvidia.com/datacenter/tesla/fabric-manager-user-guide/index.html">NVIDIA Fabric Manager guide</a>.</p>
+
+<h2>Peak bandwidth and what you actually get</h2>
+<p>Theoretical bandwidth is the hardware’s peak transfer rate. Effective bandwidth is the rate you measure for a workload. Divide the bytes moved by the elapsed time to calculate it.</p>
+<p>To estimate ideal transfer time, divide data size by bandwidth. Moving <strong>16 GB at 2 TB/s</strong> takes about <strong>8 ms</strong> at peak. Real transfers can take longer because they spend part of that time below peak bandwidth or incur overhead.</p>
+<p>Issuing more concurrent memory requests can improve throughput until the memory system reaches its maximum sustainable bandwidth. At that point, bandwidth is saturated. More requests wait in line without increasing the rate at which bytes move.</p>
+
+<h2>Why it matters for LLM inference</h2>
+<p>During inference, the GPU reads model weights and existing KV-cache entries, writes new KV-cache entries, and reads and writes intermediate activations.</p>
+<p>During <strong>prefill</strong>, the model processes many prompt tokens together. The GPU can reuse the same weights across those tokens and do large matrix multiplications. With enough prompt tokens, the arithmetic often takes more time than moving data, so prefill is typically compute-bound.</p>
+<p>During <strong>decode</strong>, the model generates one token per sequence at each step. At small batch sizes, the GPU moves a lot of weight data for very few new tokens. Decode is therefore often limited by memory bandwidth. With full attention, longer contexts also mean more KV-cache data to read per step. Batching more sequences lets the GPU reuse the weights across them and increases arithmetic intensity, the amount of computation per byte moved. See <a href="https://docs.nvidia.com/cutlass/latest/media/docs/cpp/efficient_blackwell_attention_decode.html">NVIDIA’s breakdown of prefill and decode</a>.</p>
+<p>When I look at a GPU datasheet, I check the compute specs alongside memory capacity, device-memory bandwidth, CPU-to-GPU bandwidth, and GPU-to-GPU bandwidth. The bottleneck depends on how much data needs to fit and where it has to move. My <a href="/notes/how-tokens-move/">note on how tokens move</a> goes into the inference side in more detail.</p>
