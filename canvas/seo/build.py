@@ -65,18 +65,13 @@ def fill_notes_index(section, notes):
 def note_article_markup(note, notes):
     body = (SOURCE / 'notes' / 'bodies' / f"{note['slug']}.html").read_text().strip()
     hosted = [item for item in notes if item['hosted'] and item.get('collection') == note.get('collection')]
-    is_learning_note = note.get('collection') == 'notes'
-    index_route, index_label = ('/notes/', 'Notes') if is_learning_note else (NOTES_INDEX_ROUTE, 'Technical notes')
+    index_route, index_label = ('/notes/', 'Notes') if note.get('collection') == 'notes' else (NOTES_INDEX_ROUTE, 'Technical notes')
     index = hosted.index(note)
     previous, nxt = (hosted[index - 1] if index else None), (hosted[index + 1] if index + 1 < len(hosted) else None)
     dek = f'<p class="note-dek">{escape(note["dek"])}</p>' if note.get('dek') else ''
     medium = (
         f' · <a href="{escape(note["medium"], quote=True)}" rel="noopener">Originally on Medium</a>'
         if note.get('medium') else ''
-    )
-    byline = (
-        f'<p class="note-byline"><time datetime="{note["date"]}">{escape(note["displayDate"])}</time>{medium}</p>'
-        if not is_learning_note else ''
     )
     pager = '<nav class="note-pager" aria-label="More notes">'
     pager += (
@@ -90,7 +85,8 @@ def note_article_markup(note, notes):
         '<section class="note-article" id="note" aria-labelledby="note-title">'
         f'<p class="note-back"><a href="{index_route}">{index_label}</a></p>'
         f'<p class="note-kicker">{escape(note["category"])}</p>'
-        f'<h1 id="note-title">{escape(note["title"])}</h1>{dek}{byline}'
+        f'<h1 id="note-title">{escape(note["title"])}</h1>{dek}'
+        f'<p class="note-byline"><time datetime="{note["date"]}">{escape(note["displayDate"])}</time>{medium}</p>'
         f'<div class="note-body">{body}</div>{pager}</section>'
     )
 
