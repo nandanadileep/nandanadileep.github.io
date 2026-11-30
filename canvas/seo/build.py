@@ -33,14 +33,15 @@ def writing_entries_markup(notes):
     parts = []
     for i, note in enumerate(notes, 1):
         extra = ' target="_blank" rel="noopener"' if note['path'].startswith('http') else ''
+        is_learning_note = note.get('collection') == 'notes'
+        date = '' if is_learning_note else f'<time datetime="{note["date"]}">{escape(note["displayDate"])}</time>'
         footer = (
             f'<div class="writing-entry-bottom"><span>{escape(note["category"])}</span>{arrow}</div>'
-            if note.get('collection') != 'notes' else ''
+            if not is_learning_note else ''
         )
         parts.append(
             f'<a class="writing-entry" href="{escape(note["path"], quote=True)}"{extra}>'
-            f'<div class="writing-entry-meta"><span>{i:02d}</span>'
-            f'<time datetime="{note["date"]}">{escape(note["displayDate"])}</time></div>'
+            f'<div class="writing-entry-meta"><span>{i:02d}</span>{date}</div>'
             f'<h3>{escape(note["title"])}</h3>'
             f'{footer}</a>'
         )
@@ -64,13 +65,18 @@ def fill_notes_index(section, notes):
 def note_article_markup(note, notes):
     body = (SOURCE / 'notes' / 'bodies' / f"{note['slug']}.html").read_text().strip()
     hosted = [item for item in notes if item['hosted'] and item.get('collection') == note.get('collection')]
-    index_route, index_label = ('/notes/', 'Notes') if note.get('collection') == 'notes' else (NOTES_INDEX_ROUTE, 'Technical notes')
+    is_learning_note = note.get('collection') == 'notes'
+    index_route, index_label = ('/notes/', 'Notes') if is_learning_note else (NOTES_INDEX_ROUTE, 'Technical notes')
     index = hosted.index(note)
     previous, nxt = (hosted[index - 1] if index else None), (hosted[index + 1] if index + 1 < len(hosted) else None)
     dek = f'<p class="note-dek">{escape(note["dek"])}</p>' if note.get('dek') else ''
     medium = (
         f' · <a href="{escape(note["medium"], quote=True)}" rel="noopener">Originally on Medium</a>'
         if note.get('medium') else ''
+    )
+    byline = (
+        f'<p class="note-byline"><time datetime="{note["date"]}">{escape(note["displayDate"])}</time>{medium}</p>'
+        if not is_learning_note else ''
     )
     pager = '<nav class="note-pager" aria-label="More notes">'
     pager += (
@@ -84,8 +90,7 @@ def note_article_markup(note, notes):
         '<section class="note-article" id="note" aria-labelledby="note-title">'
         f'<p class="note-back"><a href="{index_route}">{index_label}</a></p>'
         f'<p class="note-kicker">{escape(note["category"])}</p>'
-        f'<h1 id="note-title">{escape(note["title"])}</h1>{dek}'
-        f'<p class="note-byline"><time datetime="{note["date"]}">{escape(note["displayDate"])}</time>{medium}</p>'
+        f'<h1 id="note-title">{escape(note["title"])}</h1>{dek}{byline}'
         f'<div class="note-body">{body}</div>{pager}</section>'
     )
 
@@ -107,7 +112,7 @@ def build(output, origin):
     replace_contents(notes_section.find(id='notes-title'), 'notes')
     replace_contents(notes_section.find(cls='writing-index-header').find(tag='p'), 'Small things I learned, written down while figuring them out.')
     short_notes = [note for note in NOTES if note.get('collection') == 'notes']
-    replace_contents(notes_section.find(cls='writing-index-label'), f'<span>NOTES</span><span>{len(short_notes)} NOTE{"S" if len(short_notes) != 1 else ""} · 2026</span>')
+    replace_contents(notes_section.find(cls='writing-index-label'), f'<span>NOTES</span><span>{len(short_notes)} NOTE{"S" if len(short_notes) != 1 else ""}</span>')
     replace_contents(notes_section.find(cls='writing-entries'), writing_entries_markup(short_notes))
     source_sections['notes'] = notes_section
     notes_link = element('a', {'class':'tool', 'href':'/notes/', 'data-jump':'notes', 'aria-label':'Notes'}, '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18H5zM9 8h6M9 12h6M9 16h4"/></svg><span class="tool-label" aria-hidden="true">Notes</span>')
