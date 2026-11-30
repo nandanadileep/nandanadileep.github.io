@@ -192,7 +192,7 @@
         },
         {
             question: "What's Mycelium?",
-            answer: "Mycelium is a reliability runtime for AI agent tool calls. It prevents duplicate actions when agents retry, and it's available on PyPI with 36k+ downloads."
+            answer: "Mycelium is a reliability runtime for AI agent tool calls. It prevents duplicate actions when agents retry, recovers safely from crashes, and is open source on PyPI as mycelium-runtime."
         },
         {
             question: "What tech do you use?",

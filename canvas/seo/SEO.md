@@ -35,7 +35,7 @@ Recruiter intent differs from someone searching for a definition of “AI engine
 | --- | --- | --- |
 | Nandana Dileep; Nandana AI engineer; IIT Madras JLR | `/` and `/experience/` | Name, role, education, employment and linked public profiles |
 | AI engineer Bangalore; AI infrastructure engineer portfolio | `/projects/` | An overview linking actual agent, inference and infrastructure work |
-| AI agent engineer; agentic AI engineering; AI agent reliability | `/projects/mycelium/` | Creator and maintainer, 36K+ PyPI downloads supplied by Nandana (snapshot 19 November 2026), durable execution and recovery design |
+| AI agent engineer; agentic AI engineering; AI agent reliability | `/projects/mycelium/` | Creator and maintainer, 9 outside contributors (snapshot 30 November 2026), durable execution and recovery design |
 | LLM inference engineer; MLX continuous batching; Apple Silicon inference | `/projects/mlx-llm-serving/` | Experimental serving engine, scheduling and cache design |
 | GPU inference optimization; reranker performance; Metal and CUDA | `/projects/tiny-reranker/` | 13 experiments across two hardware environments, with measurement boundaries |
 | RAG engineering; AI engineering artifacts; Git-native compliance | `/projects/sarvam/` | Five vehicle programs, scoped retrieval, CI/CD and human approval |
@@ -95,7 +95,7 @@ The site changes are one part of search visibility. The next high-value work is 
 
 - LinkedIn headline: the one in the Headline section above. Point the Featured section to Mycelium, the inference work and the portfolio project index.
 - GitHub profile: use the same name, headline and portfolio domain. Link maintained repositories to their relevant case-study pages, not all to an undifferentiated homepage.
-- Mycelium documentation and PyPI: identify the maintainer consistently and link to the project page where appropriate. Date download snapshots when next updating the count; downloads change over time.
+- Mycelium documentation and PyPI: identify the maintainer consistently and link to the project page where appropriate. Do not show PyPI download counts: most are mirrors and bots. Date the contributor snapshot when updating it.
 - Medium biography: link to the portfolio. Add a relevant case-study link to the matching original engineering article only when it helps the reader. Do not publish duplicate full articles on the portfolio without resolving the canonical/original-publication relationship.
 - Share original, reproducible work in relevant engineering communities when it answers a real question. Avoid purchased links, automated outreach, irrelevant directories and mass-produced keyword pages.
 - For startup recruiting, make the project pages easy to use as evidence: problem, constraints, design decisions, measured outcomes, what failed, operational lessons and a clear way to contact the engineer. This is more useful than repeating “startup engineer” throughout every page.

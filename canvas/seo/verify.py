@@ -102,14 +102,15 @@ for html_file in root.rglob('*.html'):
     check(len(scripts)==1,str(html_file.relative_to(root))+': exactly one Voronoi background required')
     check('magnetic-dots.js' not in html_file.read_text(),str(html_file.relative_to(root))+': obsolete magnetic background loaded')
 home = (root/'index.html').read_text()
-check('36k+ downloads' in home,'Homepage download count must be 36k+')
+check('downloads' not in home.lower(),'Homepage must not show a download count')
+check('durable execution, retries and crash recovery' in home,'Homepage Mycelium line missing')
 credit = parse(home).find(cls='background-credit')
 check(credit is not None,'Homepage needs the Voronoi credit')
 if credit:
     check(credit.find(tag='a').attrs.get('href')=='https://en.wikipedia.org/wiki/Voronoi_diagram',
           'Voronoi credit must link to Wikipedia')
-check('36K+ downloads' in (root/'projects/mycelium/index.html').read_text(),
-      'Mycelium download count must be 36K+')
+check('9 outside contributors' in (root/'projects/mycelium/index.html').read_text(),
+      'Mycelium page must show outside contributors')
 if errors:
     print('\n'.join(errors)); raise SystemExit(1)
 print(f'PASS: {len(routes)} unique, reachable pages; HTML content, metadata, schema JSON, ARIA, internal links and {len(sitemap_paths)} sitemap URLs checked.')
