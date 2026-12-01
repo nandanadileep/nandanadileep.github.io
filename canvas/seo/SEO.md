@@ -38,7 +38,7 @@ Recruiter intent differs from someone searching for a definition of “AI engine
 | AI agent engineer; agentic AI engineering; AI agent reliability | `/projects/mycelium/` | Creator and maintainer, 9 outside contributors (snapshot 30 November 2026), durable execution and recovery design |
 | LLM inference engineer; MLX continuous batching; Apple Silicon inference | `/projects/mlx-llm-serving/` | Experimental serving engine, scheduling and cache design |
 | GPU inference optimization; reranker performance; Metal and CUDA | `/projects/tiny-reranker/` | 13 experiments across two hardware environments, with measurement boundaries |
-| RAG engineering; AI engineering artifacts; Git-native compliance | `/projects/sarvam/` | Five vehicle programs, scoped retrieval, CI/CD and human approval |
+| RAG engineering; AI engineering artifacts; Git-native compliance | `/projects/vehicle-software-factory/` | Most JLR vehicle programs, scoped retrieval, CI/CD and human approval |
 | ML infrastructure; Kubernetes inference; telemetry classification | `/projects/rig-utilization/` | About 200 rigs, 500K+ daily events, model quality and operational design |
 | Learned test prioritization; failure likelihood ranking | `/projects/octopus/` | Ranking metrics, recency treatment and optimization |
 | AI memory; knowledge graph retrieval | `/projects/identiti/` | Neo4j implementation, evaluation and limitations |
@@ -84,7 +84,7 @@ The generated `canvas/site/` directory is a complete publishable document root. 
 2. Serve all new routes with HTTP 200 and missing URLs with HTTP 404. On GitHub Pages the custom `404.html` is a real not-found page; do not use a universal homepage fallback that returns 200 for nonexistent projects.
 3. Choose `https://nandanadileep.com` as the one canonical host. Check HTTP and www variants redirect in one hop to it. The canonical link does not itself implement a redirect. This requires a live hosting check.
 4. Verify production contains no `noindex` on intended pages, no login gate and no robots block on HTML, CSS or JavaScript. The 404 stays noindex. Do not expose the local preview as a second indexable version.
-5. Inspect home, Mycelium, SARVAM, tiny-reranker and writing in Google Search Console's live URL Inspection tool. Check rendered content and the chosen canonical. Test supported schema in Rich Results Test, and broader schema in Schema Markup Validator.
+5. Inspect home, Mycelium, Vehicle Software Factory, tiny-reranker and writing in Google Search Console's live URL Inspection tool. Check rendered content and the chosen canonical. Test supported schema in Rich Results Test, and broader schema in Schema Markup Validator.
 6. Submit `https://nandanadileep.com/sitemap.xml` in Search Console and Bing Webmaster Tools. Verify domain ownership through the actual account/DNS flow; never insert invented verification tokens. Request indexing for the homepage and a few key project pages, not repeated bulk requests.
 7. Run PageSpeed Insights on mobile and desktop after hosting. Check LCP, INP and CLS using field data when available, then diagnose with lab data. Targets are LCP at most 2.5 seconds, INP at most 200 ms and CLS at most 0.1 at the 75th percentile. No score is claimed from the local build.
 8. Confirm social preview images resolve publicly and titles describe the correct project. Check all old sitemap URLs still work and decide separately whether any obsolete article needs a genuine redirect.

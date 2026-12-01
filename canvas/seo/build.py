@@ -457,6 +457,11 @@ def build(output, origin):
     for file in REPO.iterdir():
         if file.is_file() and file.suffix.lower() in {'.css','.js','.png','.jpg','.ico','.pdf'}:
             shutil.copy2(file,output/file.name)
+    # Renamed project pages keep their old URLs working.
+    for old, new in [('/projects/sarvam/', project_routes['jlr-1'])]:
+        page = output / old.lstrip('/') / 'index.html'
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.write_text(f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"><meta http-equiv="refresh" content="0; url={new}"><link rel="canonical" href="{origin}{new}"><title>Page moved | Nandana Dileep</title></head><body><main><p><a href="{new}">This page has moved.</a></p></main></body></html>')
     output.joinpath('CNAME').write_text(urlparse(origin).hostname+'\n')
     output.joinpath('.nojekyll').touch()
     output.joinpath('robots.txt').write_text('User-agent: *\nAllow: /\n\nSitemap: '+origin+'/sitemap.xml\n')

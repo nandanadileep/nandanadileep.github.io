@@ -46,10 +46,10 @@ For AI Engineer and Full-Stack AI Engineer opportunities, projects, and technica
 
 ## Work
 
-- SARVAM at JLR: Building JLR's Git-native Everything as Code platform for requirements, architecture, design, and tests in GitLab. Built CLI, VS Code, and web tooling; ISO 26262/ASPICE-aligned CI/CD quality gates and an artifact knowledge graph for bidirectional requirement-to-test traceability; and an air-gapped NVIDIA RAG Blueprint deployment on AWS EKS with seven offline NIM models for requirements Q&A and impact analysis.
+- Vehicle Software Factory at JLR: Core engineer on JLR's AI-powered platform holding 100K requirements, design and test artifacts, used by most JLR vehicle programs. Built a process-as-code engine that runs ISO 26262 and ASPICE approval workflows for engineering artifacts; improved AI response quality and significantly reduced hallucinations in artifact drafting and tool calling by deploying guardrails; deployed 7 NVIDIA NIM models on air-gapped AWS EKS for requirements Q&A and impact analysis.
 - Octopus at JLR: Built and maintaining test prioritization from past execution results and code changes; adopted across JLR.
 - Telemetry ML at JLR: Built and maintaining an ensemble classifier for 500K+ daily events, reducing test-rig costs by 18%.
-- GNSS at JLR: Built a C++/GTSAM vehicle positioning pipeline and presented it at the JLR Tech Symposium.
+- GSDC at JLR: Built a C++ positioning pipeline on Google Smartphone Decimeter Challenge (GSDC) data with sub-meter accuracy gains over WLS and EKF baselines; presented at the JLR Tech Symposium.
 - Amazon (Summer 2023): SWE Intern — Alexa latency-analysis service on AWS Lambda, Coral, and OpenSearch
 
 ## Writing
