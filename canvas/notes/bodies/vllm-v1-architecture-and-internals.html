@@ -1,0 +1,564 @@
+<p>I'm gonna start talking about vLLM in this note. Here I'll discuss each component in vLLM, what happens inside vLLM when a request arrives, and a few other details related to it.</p>
+
+<h2>Architecture overview</h2>
+
+<p>A client sends an HTTP request that arrives at the API server process. Then it goes through a step called input processing, which contains tokenization, etc.</p>
+
+<p>That processed request is sent to the engine core via ZeroMQ sockets. ZeroMQ is a messaging library that lets separate processes exchange messages.</p>
+
+<p>In the engine core, what happens is that it runs a loop that manages scheduling, KV cache management and dispatches work to the GPU workers through the model executor.</p>
+
+<p>A GPU worker usually runs as a separate process, with one worker per GPU in a multi-GPU deployment.</p>
+
+<p>When there is data parallelism, there can be a separate process called the DP coordinator. It manages load balancing across data parallel ranks and coordinates synchronized forward passes for MoE models. But we can skip that for now.</p>
+
+<h3>Process count summary</h3>
+
+<figure>
+  <table>
+    <thead><tr><th scope="col">Process</th><th scope="col">Count</th></tr></thead>
+    <tbody>
+      <tr><td>API server</td><td>DP size by default, configurable</td></tr>
+      <tr><td>Engine core</td><td>DP size</td></tr>
+      <tr><td>GPU workers</td><td>TP × PP × DP</td></tr>
+      <tr><td>DP coordinator</td><td>1 if DP &gt; 1, otherwise 0</td></tr>
+    </tbody>
+  </table>
+</figure>
+
+<h2>Model execution</h2>
+
+<p>The model executor dispatches work to the GPU workers.</p>
+
+<p>What happens inside a GPU worker is that it runs model inference. There is a model runner, which prepares the inputs, loads and runs the model, and manages the execution-related state. The GPU contains model weights, KV cache tensors and other runtime memory. The GPU kernels execute the computation.</p>
+
+<p>These components are configured using vLLM's configuration system. The benefit of this is uniformity and extensibility, including support for different models, sharding and quantization. Sharding is, for example, if there is an 800 GB model that cannot fit into one GPU, we split the model across different GPUs.</p>
+
+<h2>Request lifecycle</h2>
+
+<p>Just to summarize the entire process once again:</p>
+
+<ol>
+  <li>The client sends an HTTP request.</li>
+  <li>The API server performs input processing.</li>
+  <li>The request reaches the engine core through ZeroMQ sockets.</li>
+  <li>The scheduler chooses the work and manages KV cache allocation.</li>
+  <li>The executor dispatches work to the GPU workers.</li>
+  <li>The model runner prepares the inputs for execution.</li>
+  <li>GPU kernels perform the computation.</li>
+  <li>Results return to the engine core.</li>
+  <li>The scheduler updates the request state.</li>
+  <li>This repeats until the request finishes.</li>
+  <li>Output processing happens, and the generated output is streamed back to the client.</li>
+</ol>
+
+<p>Once a request finishes, there is a cleanup process that releases request-specific resources. The model weights and worker processes remain loaded. The KV cache blocks may remain cached even after the request releases them.</p>
+
+<h3>A few things to note</h3>
+
+<ul>
+  <li>If we overlap CPU scheduling with GPU execution, we can reduce GPU idle time.</li>
+  <li>While the GPU executes one step, the CPU can prepare the next step. This is asynchronous scheduling.</li>
+  <li>The engine handles request cancellations and releases the resources associated with canceled requests.</li>
+  <li>Batching allows us to utilize the GPU more efficiently.</li>
+</ul>
+
+<h2>Engine pause mechanisms</h2>
+
+<p>There are three generation pause modes:</p>
+
+<ul>
+  <li>Abort: Abort ongoing requests.</li>
+  <li>Wait: Allow ongoing requests to finish before pausing.</li>
+  <li>Keep: Freeze requests so that they can resume later.</li>
+</ul>
+
+<p>Whether the cache is cleared is a separate configuration. Keep does not mean aborting a request.</p>
+
+<h2>PagedAttention</h2>
+
+<p>When you talk about vLLM, the first thing that comes to most people's minds is PagedAttention. They got famous for it.</p>
+
+<p>The core problem they were trying to solve was serving LLMs efficiently. Autoregressive generation is memory-intensive, and the objective was to increase throughput and lower the cost of serving requests. We can do batching, but GPU memory is limited, right?</p>
+
+<p>Model weights occupy a significant amount of memory. Activations, KV cache and other runtime allocations also consume memory. The amount of memory available for the KV cache limits how many tokens and requests we can handle concurrently.</p>
+
+<p>The innovation that vLLM brought is called PagedAttention. PagedAttention allows a sequence's KV cache to be stored in non-contiguous physical blocks. It splits the KV cache into fixed-size blocks, which can be placed in different locations within the allocated GPU KV cache. We maintain a block table that maps logical blocks of a sequence to physical blocks.</p>
+
+<p>For example:</p>
+
+<figure>
+  <table>
+    <thead><tr><th scope="col">Logical block</th><th scope="col">Physical block</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>2</td></tr>
+      <tr><td>2</td><td>11</td></tr>
+    </tbody>
+  </table>
+</figure>
+
+<p>When more tokens are generated and the existing blocks are insufficient, we allocate additional blocks and update the block table. The KV cache manager is responsible for managing these allocations.</p>
+
+<h2>KV cache sharing</h2>
+
+<p>Multiple requests can reference the same physical KV cache blocks. This is called KV cache sharing. Each block has a reference count. If a block has a reference count of 3, it means that three active references exist to that block.</p>
+
+<p>Now the problem is that we cannot modify shared data because other requests are using it. In the original PagedAttention design, copy-on-write was used when a sequence needed to modify a shared block. A private copy of the block was created for that sequence. In V1 automatic prefix caching, requests primarily share full, already-computed blocks. These blocks do not need to be modified. As requests continue generating different tokens, they can allocate separate blocks.</p>
+
+<p>Once a request finishes using a block, its reference count decreases. If the reference count reaches zero, the block becomes available for allocation. But this does not necessarily mean that the KV data is erased.</p>
+
+<p>There is a difference between freeing and eviction.</p>
+
+<ul>
+  <li>Freeing: Releasing a request's reference to a block.</li>
+  <li>Eviction: Removing the block's cached identity so its storage can be reused.</li>
+</ul>
+
+<p>A block can be free but still cached. This means nobody is currently using it, but its KV data can still be reused by a future request.</p>
+
+<h2>Scheduling and preemption</h2>
+
+<p>Now we come to one of the main components of vLLM, which is the scheduler. The scheduler checks several things before scheduling a request:</p>
+
+<ul>
+  <li>Token budget.</li>
+  <li>Available KV cache blocks.</li>
+  <li>Maximum number of active requests.</li>
+  <li>Request readiness, such as structured-output grammar preparation.</li>
+  <li>Scheduling policy.</li>
+</ul>
+
+<p>When a waiting request arrives, the scheduler checks whether there is a reusable cached prefix. Based on that, it determines how much work needs to be done. Then the KV cache manager reserves the required blocks, and the model executes and writes the KV data.</p>
+
+<h3>Preemption</h3>
+
+<p>What happens if a running request needs more KV blocks but there aren't enough available? The scheduler can preempt a running request to make room. Under the default FCFS policy, the scheduler generally preempts the last-admitted running request. Under priority-based scheduling, the selection depends on request priority and arrival time.</p>
+
+<p>There are two general approaches to handling preemption:</p>
+
+<ul>
+  <li>Swapping: Move KV data to CPU memory and bring it back when the request resumes.</li>
+  <li>Recomputation: Release the KV blocks and recompute the required KV data when the request resumes.</li>
+</ul>
+
+<p>Swapping was supported in the older vLLM architecture. In V1, the standard scheduler uses recomputation. The request's token history is retained, so the request does not have to generate the same output from scratch. It recomputes the missing KV states. Prefix caching can also reduce the amount of recomputation required.</p>
+
+<p>KV offloading and external KV cache connectors are separate mechanisms that can help avoid recomputation.</p>
+
+<p>Let's say a batch contains three requests, A, B and C. If request C finishes while A and B are still generating tokens, we don't have to wait for A and B to finish. We can remove C and schedule another request in a subsequent iteration. That is continuous batching.</p>
+
+<p>Let's say a request has a very long prompt, but we don't have enough token budget to process the entire prompt in one scheduling step. We can divide the prompt into smaller chunks, process one chunk, store its KV data and process the remaining chunks in subsequent iterations. That is chunked prefill. This also allows prefill and decode work to be scheduled together.</p>
+
+<h2>Automatic prefix caching</h2>
+
+<p>If multiple requests share the same prefix, they can reuse the KV cache blocks corresponding to that prefix. One important thing is that the entire preceding prefix must match. Let's say we divide a request into multiple blocks. Just because a middle block contains the same tokens as a block in another request does not mean its KV data can be reused. This is because the KV representations depend on the preceding context. Another thing is that standard V1 automatic prefix caching reuses complete blocks. If the prefix matches up to five and a half blocks, only the five complete matching blocks are reusable.</p>
+
+<h2>Control plane and data plane</h2>
+
+<p>The control plane contains the scheduling and KV cache management logic, which primarily runs in Python on the CPU. The data plane contains the actual GPU computation, including attention and KV cache operations. These can use CUDA, C++, Triton and other kernel implementations.</p>
+
+<p>Some important kernel operations are:</p>
+
+<ul>
+  <li>Reshape and cache: Take the computed K and V vectors, arrange them in the required memory layout and write them to the cache.</li>
+  <li>Paged attention: Use block mappings to access KV data and perform attention over the sequence.</li>
+  <li>Block copy operations: Move or copy KV data when required.</li>
+</ul>
+
+<p>The KV cache manager maintains the block metadata on the CPU, while the actual KV tensors are stored in GPU memory. In standard tensor-parallel execution, the workers process the same sequence positions and use coordinated block mappings, while each worker stores and computes its assigned portion of the model and KV data. The scheduler determines what needs to be computed, the KV cache manager determines where the KV data should reside, and the model runner uses this information to execute the computation.</p>
+
+<h2>Prefix-cache hashing</h2>
+
+<p>Now the question is, how does vLLM know whether a block is already cached? How does it identify whether two requests have the same prefix? This is done using hashing.</p>
+
+<p>One thing to consider here is that we cannot just hash the tokens inside a block. Let's say we have two requests, and both requests have the same tokens in their second block but different tokens in their first block. Even though the tokens in the second block are the same, their KV representations can be different because of the preceding context.</p>
+
+<p>So what vLLM does is, when it calculates the hash of a block, it considers three things:</p>
+
+<ul>
+  <li>Parent block's hash.</li>
+  <li>Token IDs inside the current block.</li>
+  <li>Extra keys, such as LoRA IDs, image hashes and cache salts.</li>
+</ul>
+
+<p>Let's say we have three blocks, B1, B2 and B3.</p>
+
+<pre><code>H1 = hash(H0, B1)
+H2 = hash(H1, B2)
+H3 = hash(H2, B3)</code></pre>
+
+<p>This is called a hash chain. If we change a token in B1, the hash of B1 changes, and because B2 uses the hash of B1, the hash of B2 also changes. The same happens to B3. Another benefit of doing it this way is that we don't have to hash the entire prefix every time. If we were hashing the entire prefix for every block, the time complexity would be O(n²). By using the parent hash, we can reduce it to O(n), assuming a fixed block size.</p>
+
+<h3>Hash mapping</h3>
+
+<p>Now there are two mappings that we have to understand. I have already mentioned the block table somewhere above. The block table maps logical block IDs to physical block IDs. The other one is a hash-to-block mapping. This maps a block hash to the physical blocks that contain the corresponding KV data.</p>
+
+<pre><code>Block table:
+0 -&gt; 7
+1 -&gt; 12
+2 -&gt; 4
+
+Hash-to-block mapping:
+H1 -&gt; 7
+H2 -&gt; 12
+H3 -&gt; 4</code></pre>
+
+<p>The first one tells us where the KV data of a particular request is stored. The second one tells us whether the KV data we are looking for already exists.</p>
+
+<p>One thing to note is that just because a hash matches doesn't mean that we can reuse that block. Let's say H1, H3 and H4 are available in the cache, but H2 has been evicted. In standard full attention, we can only reuse the first block because there is a missing block in between. Also, if the entire prompt is cached, we still normally need to compute at least the last prompt token to get the logits for sampling. Because the KV cache contains the K and V tensors, not the final output logits.</p>
+
+<h3>Extra keys and cache salts</h3>
+
+<p>Why do we need extra keys when calculating the hash? Let's say two requests contain the exact same token IDs, but they use different LoRA adapters. Their KV representations can be different because the weights used for computation are different. Another example is images. Two different images can have the same placeholder token IDs. So we have to consider the identity of the image as well.</p>
+
+<p>There is another thing called cache salt. Let's say two different companies are using the same inference server, and we don't want one company to reuse the cache of the other company. We can give them different cache salts. The salt is included when calculating the hash of the first block. Because of the hash chain, all the subsequent hashes also become different. This can help prevent timing-based attacks across tenants.</p>
+
+<h3>Duplicate blocks</h3>
+
+<p>One interesting thing about vLLM V1 is that multiple physical blocks can have the same hash. Let's say the block size is four, and request A has already computed the following:</p>
+
+<pre><code>ABCD | EFGH
+  7      8</code></pre>
+
+<p>Another request B comes with the prompt ABCDEF. It can reuse ABCD, but it cannot reuse EF because EF is not a full block. So it allocates another physical block.</p>
+
+<pre><code>ABCD | EF__
+  7      9</code></pre>
+
+<p>Now let's say request B also generates and computes G and H. Physical block 9 now contains the same KV data as physical block 8, and both blocks have the same hash.</p>
+
+<p>In V1, instead of immediately replacing block 9 with block 8, both blocks can remain in the cache. This simplifies block table management because the existing block assignments don't have to be changed during this operation.</p>
+
+<pre><code>H1 -&gt; {7}
+H2 -&gt; {8, 9}</code></pre>
+
+<p>If block 8 gets evicted, H2 will still point to block 9. This has nothing to do with the reference count. Each physical block has its own reference count.</p>
+
+<h2>Block pool and eviction</h2>
+
+<p>Now I'm going a little deeper into the block pool. The block pool maintains the physical block metadata, the free block queue and the mapping from hashes to cached blocks.</p>
+
+<p>Each block has information such as:</p>
+
+<ul>
+  <li>Block ID.</li>
+  <li>Block hash, if available.</li>
+  <li>Reference count.</li>
+  <li>Pointers to the previous and next free blocks.</li>
+</ul>
+
+<p>The free block queue is implemented using a doubly linked list. The benefit of this is that we can remove a particular block from the queue in O(1) time if we already have a reference to that block. Why is this important? Because when we get a prefix-cache hit, the block we want might be somewhere in the middle of the free block queue. We don't want to iterate through the entire queue to remove that block.</p>
+
+<p>There are three states that we should understand:</p>
+
+<figure>
+  <table>
+    <thead><tr><th scope="col">Block state</th><th scope="col">Reference count</th><th scope="col">Available for allocation</th></tr></thead>
+    <tbody>
+      <tr><td>Actively referenced</td><td>Greater than 0</td><td>No</td></tr>
+      <tr><td>Free but cached</td><td>0</td><td>Yes</td></tr>
+      <tr><td>Free and uncached</td><td>0</td><td>Yes</td></tr>
+    </tbody>
+  </table>
+</figure>
+
+<p>One thing I want to mention here is that a prefix-cache hit doesn't necessarily mean that we are saving GPU memory capacity.</p>
+
+<p>Let's say a request needs eight cached blocks and two new blocks. Out of those eight cached blocks, four are currently being used by another request, and four are in the free block queue. The first four blocks can be shared without reducing the free block count. But the other four have to be removed from the free block queue because we are now using them. So the actual number of free blocks required is six, not two.</p>
+
+<pre><code>Required free blocks =
+    new blocks
+    + unreferenced cached blocks being acquired</code></pre>
+
+<p>This is something that can be confusing because we are saving computation for eight blocks, but we are only saving additional block capacity for four blocks. The token budget and the block budget are two different things. The token budget determines how much computation can happen in one iteration. The block budget determines how much KV storage is available.</p>
+
+<h3>How eviction happens</h3>
+
+<p>When we need a new physical block, we take one from the head of the free block queue. If that block already has a hash, we remove its old mapping from the hash table because we are going to use that block for something else.</p>
+
+<p>When a request finishes, its block reference counts are reduced. The blocks whose reference counts become zero are returned to the tail of the free queue. The blocks of a request are generally released in reverse order. The reason is that earlier blocks in a prefix are more likely to be reused than the blocks towards the end. For example, multiple requests might share the same system prompt, but the conversation after that system prompt might be completely different. So we would prefer to evict the later blocks before the earlier blocks.</p>
+
+<h2>Model runner</h2>
+
+<p>Now we know what happens inside the scheduler, the KV cache manager and the block pool. The scheduler has decided which requests to process, how many tokens to process and which physical blocks to use. But how does the GPU actually use all this information? That is where the model runner comes in. The model runner takes the output from the scheduler and prepares the tensors and metadata required for model execution.</p>
+
+<h3>Persistent batching</h3>
+
+<p>We know what continuous batching is. There is another thing called persistent batching. Let's say we have four requests, A, B, C and D. In the next iteration, C finishes and E comes in.</p>
+
+<pre><code>Iteration 1: A B C D
+Iteration 2: A B E D
+Iteration 3: A B E D</code></pre>
+
+<p>Most of the requests are the same across iterations.</p>
+
+<p>For each request, we need token IDs, block tables, sampling parameters, the number of computed tokens, etc. Instead of rebuilding all the request state from scratch every time, the model runner maintains persistent state and updates the things that have changed. This reduces the CPU overhead of preparing the batch. Continuous batching is about which requests are being scheduled together. Persistent batching is about efficiently maintaining and preparing the state of those requests.</p>
+
+<p>There is also a newer implementation called Model Runner V2 within the vLLM V1 engine. Don't confuse the two versions. The newer model runner separates persistent request state from the tensors used for a particular execution step. It also moves more of the input preparation work to the GPU.</p>
+
+<h3>Preparing input tensors</h3>
+
+<p>Let's say we have the following requests scheduled together:</p>
+
+<figure>
+  <table>
+    <thead><tr><th scope="col">Request</th><th scope="col">Computed tokens</th><th scope="col">Scheduled tokens</th></tr></thead>
+    <tbody>
+      <tr><td>A</td><td>128</td><td>1</td></tr>
+      <tr><td>B</td><td>64</td><td>4</td></tr>
+      <tr><td>C</td><td>256</td><td>1</td></tr>
+    </tbody>
+  </table>
+</figure>
+
+<p>A and C are decoding, and B is doing chunked prefill. We have six tokens to compute in this iteration.</p>
+
+<p>The model runner prepares something like this:</p>
+
+<pre><code>input_ids = [A1, B1, B2, B3, B4, C1]
+positions = [128, 64, 65, 66, 67, 256]
+query_start_loc = [0, 1, 5, 6]
+seq_lens = [129, 68, 257]</code></pre>
+
+<p>Instead of padding all the requests to the same sequence length, we can pack the scheduled tokens into a flattened tensor.</p>
+
+<p>But now how does the attention kernel know which token belongs to which request? That is one of the reasons we have query start locations. From the query start locations, we know that A contains one query token, B contains four query tokens and C contains one query token. The sequence lengths tell us the context length of each request after including the tokens scheduled in the current iteration.</p>
+
+<p>Just because all these tokens are being processed together doesn't mean that the tokens of request A should attend to the tokens of request B.</p>
+
+<h3>Block table and slot mapping</h3>
+
+<p>We already know what a block table is. There is another thing called slot mapping. The block table tells us which physical blocks contain the KV data of a request. The slot mapping tells us the exact location where the newly computed K and V tensors should be written. Let's say the block size is 16 and the block table of a request is:</p>
+
+<pre><code>block_table = [5, 9]</code></pre>
+
+<p>Positions 0 to 15 belong to physical block 5, and positions 16 to 31 belong to physical block 9.</p>
+
+<p>Let's say we are computing tokens at positions 15, 16 and 17. First, we have to find the logical block and the offset inside that block.</p>
+
+<pre><code>logical_block = position // block_size
+offset = position % block_size
+physical_block = block_table[logical_block]
+slot = physical_block * block_size + offset</code></pre>
+
+<figure>
+  <table>
+    <thead><tr><th scope="col">Token position</th><th scope="col">Physical block</th><th scope="col">Offset</th><th scope="col">Slot</th></tr></thead>
+    <tbody>
+      <tr><td>15</td><td>5</td><td>15</td><td>95</td></tr>
+      <tr><td>16</td><td>9</td><td>0</td><td>144</td></tr>
+      <tr><td>17</td><td>9</td><td>1</td><td>145</td></tr>
+    </tbody>
+  </table>
+</figure>
+
+<pre><code>slot_mapping = [95, 144, 145]</code></pre>
+
+<p>Notice that even though these three token positions are consecutive, the physical slots are not necessarily consecutive. That is because the KV cache blocks are not necessarily stored contiguously.</p>
+
+<p>Also, the slot is a flattened index into the KV cache layout. It is not the actual byte address in GPU memory. So to put it simply, the block table is used to locate the historical KV data, and the slot mapping provides the locations for writing the newly computed KV data.</p>
+
+<h3>Attention metadata</h3>
+
+<p>Before the model executes, there are a few things that the attention backend needs to know.</p>
+
+<ul>
+  <li>Block tables.</li>
+  <li>Slot mapping.</li>
+  <li>Query start locations.</li>
+  <li>Sequence lengths.</li>
+  <li>Maximum query length.</li>
+  <li>Maximum sequence length.</li>
+</ul>
+
+<p>These things are part of the attention metadata. Now we do the forward pass. Inside each transformer layer, we calculate Q, K and V. The newly computed K and V are written into the KV cache, and the attention operation uses the new and historical KV data. The block table helps locate the historical KV data, and the slot mapping helps write the new KV data. Depending on the attention backend, some of these operations can be fused.</p>
+
+<h3>Logits and sampling</h3>
+
+<p>Let's go back to the example where we were computing six tokens together. Let's say the hidden dimension is 4,096, and the vocabulary size is 128,000. After the forward pass, we get:</p>
+
+<pre><code>hidden_states.shape = [6, 4096]</code></pre>
+
+<p>But do we need to sample an output token from every one of these six hidden states? No.</p>
+
+<p>Let's say B's chunk completes its prefill.</p>
+
+<pre><code>Tokens: A1 B1 B2 B3 B4 C1
+Indices: 0 1 2 3 4 5</code></pre>
+
+<p>We only need the hidden states at indices 0, 4 and 5 for next-token generation.</p>
+
+<pre><code>logits_indices = [0, 4, 5]
+selected_hidden_states.shape = [3, 4096]</code></pre>
+
+<p>Then these hidden states pass through the LM head.</p>
+
+<pre><code>[3, 4096] x [4096, 128000]
+= [3, 128000]</code></pre>
+
+<p>These are the logits. Then sampling happens, and we get three sampled token IDs.</p>
+
+<p>If B hasn't completed its prefill, it should not generate a new output token yet. One more thing to note is that just because we have sampled a token doesn't mean that the KV representation of that token has already been computed. The sampled token will normally be processed in the next decode iteration, and that is when its KV representation gets computed. These sampled tokens are sent back to the engine core, where the scheduler updates the request state, checks whether the requests have finished, etc.</p>
+
+<h2>KV connectors</h2>
+
+<p>Until now, whatever we discussed about the KV cache was primarily within a single inference engine.</p>
+
+<p>Now let's say we are running an agent. The agent makes an LLM call, generates a tool call, waits for the tool to finish and then comes back to the LLM. During this waiting time, other requests are being processed, and the KV cache of our agent might get evicted.</p>
+
+<p>When the agent comes back, there are three things that we can do.</p>
+
+<ol>
+  <li>Keep the KV cache in GPU memory and reuse it.</li>
+  <li>Move the KV cache to another location and bring it back when needed.</li>
+  <li>Recompute the KV cache when the agent comes back.</li>
+</ol>
+
+<p>The second one is where KV connectors come into the picture. A KV connector is an interface through which vLLM can communicate with an external KV cache storage or transfer system. The connector itself doesn't necessarily implement the storage system.</p>
+
+<h3>Scheduler-side and worker-side connectors</h3>
+
+<p>There are two sides to a KV connector. The first one is the scheduler-side connector, and the second one is the worker-side connector.</p>
+
+<p>The scheduler-side connector is responsible for:</p>
+
+<ul>
+  <li>Finding how much of the KV cache is available externally.</li>
+  <li>Coordinating with the KV cache manager for block allocation.</li>
+  <li>Maintaining transfer state.</li>
+  <li>Preparing the metadata required for the transfer.</li>
+</ul>
+
+<p>The worker-side connector is responsible for:</p>
+
+<ul>
+  <li>Accessing the actual KV tensors.</li>
+  <li>Loading and saving the KV data.</li>
+  <li>Synchronizing the transfers.</li>
+  <li>Reporting transfer completion and failures.</li>
+</ul>
+
+<p>So again, there is a control plane and a data plane. The scheduler-side connector determines what needs to be transferred and coordinates where it should go. The worker-side connector handles the actual movement of data.</p>
+
+<h3>External cache lookup and allocation</h3>
+
+<p>Let's say we get a request with 2,048 prompt tokens. 512 tokens are already cached locally, and an external KV cache contains the first 1,536 tokens, including those 512 tokens.</p>
+
+<p>So how many tokens do we actually have to load?</p>
+
+<pre><code>External tokens to load = 1536 - 512
+                = 1024
+Tokens to compute = 2048 - 1536
+                = 512</code></pre>
+
+<p>Assuming a block size of 16:</p>
+
+<pre><code>New blocks for loading = 1024 / 16 = 64
+New blocks for computation = 512 / 16 = 32</code></pre>
+
+<p>One important thing here is that just because the KV data is available externally doesn't mean that we don't need GPU memory for it. We still need to allocate physical blocks where that data can be loaded.</p>
+
+<p>This is similar to what I mentioned earlier about the token budget and block budget. There is a function called <code>get_num_new_matched_tokens()</code> on the scheduler side. This determines how many additional tokens can be retrieved externally beyond the locally computed prefix. After block allocation, the connector updates its state through <code>update_state_after_alloc()</code> and prepares the transfer metadata using <code>build_connector_meta()</code>.</p>
+
+<h3>KV transfer</h3>
+
+<p>Let's say there are three physical blocks in a source GPU, and we want to move them to another GPU.</p>
+
+<pre><code>Source GPU Destination GPU
+Block 12 -&gt; Block 3
+Block 7 -&gt; Block 15
+Block 19 -&gt; Block 21</code></pre>
+
+<p>The physical block IDs in the two GPUs don't necessarily have to be the same. The connector needs to know the source locations and the destination locations so that it can perform the transfer correctly.</p>
+
+<p>The worker-side connector has functions such as:</p>
+
+<ul>
+  <li><code>register_kv_caches()</code></li>
+  <li><code>start_load_kv()</code></li>
+  <li><code>wait_for_layer_load()</code></li>
+  <li><code>save_kv_layer()</code></li>
+  <li><code>wait_for_save()</code></li>
+  <li><code>get_finished()</code></li>
+</ul>
+
+<p>Different connectors implement these functions differently depending on how they perform the transfer.</p>
+
+<h3>Asynchronous KV transfer</h3>
+
+<p>Now let's say a request needs to retrieve some KV blocks from an external location. We don't necessarily want the entire engine to wait until that transfer finishes. The request can enter a state called <code>WAITING_FOR_REMOTE_KVS</code>, and the scheduler can continue scheduling other requests while the transfer is happening. Once the transfer is complete, the request can become eligible for execution again.</p>
+
+<p>Another thing that we can do, depending on the connector, is layer-wise loading. Let's say the KV data required for transformer layer 1 has already been transferred. While we are computing layer 1, we can start loading the KV data required for layer 2. The idea is to overlap data movement and computation wherever possible.</p>
+
+<p>But we cannot just start computing because some blocks have been transferred. Let's say 64 blocks are required for an attention operation, and only 48 have been transferred. If the attention operation requires all 64 blocks, it has to wait for the remaining blocks. Allocation, transfer completion and readiness for computation are three different things.</p>
+
+<h3>Block lifetime during transfers</h3>
+
+<p>There is another interesting thing about asynchronous transfers. Let's say a request finishes generating tokens, but we are still transferring its KV data somewhere else. Can the scheduler immediately free its physical blocks? No, because another request might acquire those blocks and overwrite the data while the transfer is still reading it.</p>
+
+<p>So the blocks have to remain reserved until the transfer is completed or safely canceled. The connector can communicate this requirement through the <code>request_finished()</code> hook. Once the connector reports that it no longer needs the blocks, the engine can safely release them. Similarly, if a transfer fails or a request gets canceled during a transfer, we have to ensure that the destination blocks are not treated as valid cached data and that outstanding transfers are properly coordinated before the blocks are reused.</p>
+
+<h3>Disaggregated prefill and decode</h3>
+
+<p>Another use case for KV connectors is disaggregated prefill and decode. We know that prefill is generally more compute-intensive, while decode is generally more memory-bandwidth-intensive at low batch sizes. Instead of doing both on the same instance, we can have separate prefill and decode instances.</p>
+
+<pre><code>Request
+   |
+Prefill instance
+   |
+KV transfer
+   |
+Decode instance
+   |
+Generated tokens</code></pre>
+
+<p>The prefill instance computes the prompt KV cache, transfers the required KV data to the decode instance, and the decode instance continues generation with the necessary request and token state. The benefit of this is that we can scale prefill and decode separately. We can also reduce the interference caused by large prefill requests on ongoing decode requests. But obviously, there is another cost now, which is the KV transfer itself.</p>
+
+<h3>When is transferring cheaper than recomputing?</h3>
+
+<p>Now let's say we have to restore the KV cache of 4,096 tokens. The KV cache size per token is 128 KiB.</p>
+
+<pre><code>Total KV size = 4096 x 128 KiB
+              = 512 MiB</code></pre>
+
+<p>Let's say the effective bandwidth is 20 GB/s.</p>
+
+<pre><code>Transfer time = 536870912 / (20 x 10^9)
+              = 26.84 ms</code></pre>
+
+<p>Let's say we can prefill 10,000 tokens per second.</p>
+
+<pre><code>Recomputation time = 4096 / 10000
+                = 409.6 ms</code></pre>
+
+<p>In this example, transferring the KV cache is around 15 times faster than recomputing it, ignoring other overheads.</p>
+
+<p>But this doesn't mean that offloading is always the best option. We also have to consider the time it takes to save the KV cache initially, retrieve it, synchronize the transfer, etc.</p>
+
+<p>If we are deciding whether to keep, offload or recompute the KV cache of an agent, there are a few things that we have to consider:</p>
+
+<ul>
+  <li>Available GPU memory.</li>
+  <li>Memory pressure from other requests.</li>
+  <li>The size of the KV cache.</li>
+  <li>Transfer bandwidth.</li>
+  <li>Recomputation throughput.</li>
+  <li>Expected duration of the tool call.</li>
+  <li>Probability of the agent coming back.</li>
+  <li>Available external storage capacity.</li>
+</ul>
+
+<p>This is something I want to go deeper into later because this becomes particularly interesting when we are serving agents that make multiple LLM calls, with long pauses in between.</p>
+
+<h3>KV connector implementations</h3>
+
+<p>There are different implementations and technologies that are used for KV caching and transfer. LMCache is primarily a KV caching and storage infrastructure. NIXL is primarily a high-performance data transfer infrastructure. Mooncake provides distributed KV caching and transfer infrastructure. vLLM integrates with such systems through KV connectors. These aren't necessarily competing technologies. A caching system can use a separate transfer infrastructure to move its KV data. We'll go deeper into these when we discuss KV offloading, distributed inference and the KV cache lifecycle of agents.</p>
+
+<h2>References</h2>
+<ul>
+  <li><a href="https://docs.vllm.ai/en/latest/design/arch_overview/">vLLM architecture overview</a></li>
+  <li><a href="https://docs.vllm.ai/en/latest/design/prefix_caching/">Automatic prefix caching</a></li>
+  <li><a href="https://docs.vllm.ai/en/latest/design/model_runner_v2/">Model Runner V2 design</a></li>
+  <li><a href="https://docs.vllm.ai/en/latest/api/vllm/distributed/kv_transfer/kv_connector/v1/base/">KV connector interface</a></li>
+  <li><a href="https://docs.vllm.ai/en/latest/features/disagg_prefill/">Disaggregated prefilling</a></li>
+</ul>
