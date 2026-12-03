@@ -1,0 +1,131 @@
+<h2>1. Inference Metrics</h2>
+
+<ul>
+  <li><strong>TTFT (Time to First Token):</strong> Time between sending a request and receiving the first output token. Includes queueing, prefill and communication overhead.</li>
+  <li><strong>ITL (Inter-Token Latency):</strong> Time between receiving two consecutive output tokens.</li>
+  <li><strong>TPOT (Time per Output Token):</strong> Average time taken per output token after the first token.
+    <pre><code>TPOT = (E2E − TTFT) / (N_output − 1)</code></pre>
+  </li>
+  <li><strong>End-to-End Latency (E2E):</strong> Total time from sending a request to receiving the complete response.</li>
+  <li><strong>Throughput:</strong> Amount of work completed per second (requests/s, input tokens/s, output tokens/s).</li>
+  <li><strong>Goodput:</strong> Number of requests completed per second that satisfy predefined SLOs.</li>
+  <li><strong>GPU Utilization:</strong> Percentage of sampled time during which the GPU is executing kernels.</li>
+  <li><strong>GPU Memory Utilization:</strong> Percentage of GPU memory occupied by model weights, KV cache, activations and other allocations.</li>
+  <li><strong>Prefix Cache Hit Rate:</strong> Cached prompt tokens divided by total queried prompt tokens.</li>
+  <li><strong>Queueing Time:</strong> Time spent waiting before being scheduled for execution.</li>
+  <li><strong>Execution Time:</strong> Time spent processing a request, including prefill and decode.</li>
+  <li><strong>SLO (Service Level Objective):</strong> Predefined performance target, such as P99 TTFT below 500 ms.</li>
+</ul>
+
+<h2>2. Load Generation</h2>
+
+<ul>
+  <li><strong>Open-loop load:</strong> Requests are sent independently of whether previous requests have completed.</li>
+  <li><strong>Closed-loop load:</strong> Each client waits for its previous request to complete before sending another.</li>
+  <li><strong>Request rate:</strong> Number of incoming requests per second.</li>
+  <li><strong>Concurrency:</strong> Number of simultaneous in-flight requests, including queued and executing requests.</li>
+  <li><strong>Poisson arrivals:</strong> Requests arrive at random intervals with a constant average arrival rate. Inter-arrival times follow an exponential distribution.</li>
+  <li><strong>Bursty traffic:</strong> Many requests arrive within a short period, followed by relatively quiet periods.</li>
+  <li><strong>Input/output length distributions:</strong> Distribution of prompt and output token lengths across requests.</li>
+  <li><strong>Saturation point:</strong> Load at which the system reaches its maximum sustainable processing capacity.</li>
+  <li><strong>Coordinated omission:</strong> Measurement error where the load generator sends fewer requests when the server slows down, hiding the latency those requests would have experienced.</li>
+</ul>
+
+<h2>3. Queueing Theory</h2>
+
+<ul>
+  <li><strong>Arrival rate (λ):</strong> Number of requests arriving per second.</li>
+  <li><strong>Service rate (μ):</strong> Number of requests the system can process per second.</li>
+  <li><strong>Utilization (ρ):</strong> Fraction of processing capacity being used. For a single-server queue:
+    <pre><code>ρ = λ / μ</code></pre>
+  </li>
+  <li><strong>Little's Law:</strong> Average number of requests in a stable system equals arrival rate multiplied by average time spent in the system.
+    <pre><code>L = λW</code></pre>
+  </li>
+  <li><strong>Queueing delay:</strong> Time spent waiting for processing capacity. Increases sharply as utilization approaches 100%.</li>
+  <li><strong>Head-of-line blocking:</strong> A request at the front of a queue delays subsequent requests.</li>
+  <li><strong>Backpressure:</strong> The system signals upstream clients to slow down when it cannot handle incoming traffic.</li>
+  <li><strong>Overload:</strong> Incoming work exceeds sustainable processing capacity.</li>
+  <li><strong>Admission control:</strong> Deciding whether to accept, defer or reject incoming requests based on available capacity.</li>
+</ul>
+
+<h2>4. Benchmark Methodology</h2>
+
+<ul>
+  <li><strong>Warmup iterations:</strong> Run initial requests before measurement to account for CUDA initialization, kernel compilation and other startup overhead.</li>
+  <li><strong>Cold cache:</strong> No previously cached KV blocks are available for reuse.</li>
+  <li><strong>Warm cache:</strong> Previously computed KV blocks are available for reuse.</li>
+  <li><strong>Steady-state measurement:</strong> Collect measurements after startup effects have settled.</li>
+  <li><strong>Controlled variables:</strong> Keep hardware, model, precision, workload and engine configuration constant except for the variable being tested.</li>
+  <li><strong>Baseline:</strong> Reference implementation or configuration against which improvements are measured.</li>
+  <li><strong>Repeated trials:</strong> Run the same benchmark multiple times to account for variability.</li>
+  <li><strong>Reproducibility:</strong> Record hardware, software versions, configurations, seeds, workloads and benchmark scripts.</li>
+  <li><strong>Microbenchmark:</strong> Measures an isolated component, such as KV transfer bandwidth or kernel latency.</li>
+  <li><strong>End-to-end benchmark:</strong> Measures the performance of the complete system under a representative workload.</li>
+  <li><strong>Measurement overhead:</strong> Profiling and instrumentation can themselves affect performance.</li>
+</ul>
+
+<h2>5. Statistical Analysis</h2>
+
+<ul>
+  <li><strong>Mean:</strong> Average of all measurements. Sensitive to extreme values.</li>
+  <li><strong>Median (P50):</strong> Middle value of the distribution.</li>
+  <li><strong>Variance and standard deviation:</strong> Measure how spread out the measurements are.</li>
+  <li><strong>P90:</strong> 90% of requests finish within this latency.</li>
+  <li><strong>P95:</strong> 95% of requests finish within this latency.</li>
+  <li><strong>P99:</strong> 99% of requests finish within this latency.</li>
+  <li><strong>Tail latency:</strong> Latency experienced by the slowest requests, which averages can hide.</li>
+  <li><strong>Latency distribution:</strong> Distribution of latency values represented using histograms or cumulative distribution functions (CDFs).</li>
+  <li><strong>Confidence intervals:</strong> Represent uncertainty around an estimated metric.</li>
+  <li><strong>Bootstrapping:</strong> Repeatedly resample observations with replacement and calculate the statistic to estimate uncertainty.</li>
+  <li><strong>Paired comparisons:</strong> Compare configurations using the same workloads to reduce workload-induced variability.</li>
+  <li><strong>Statistical significance:</strong> Determines whether an observed difference provides sufficient evidence against the null hypothesis.</li>
+  <li><strong>Sample size:</strong> Number of observations collected. Tail metrics require larger sample sizes for reliable estimation.</li>
+</ul>
+
+<h2>6. GPU Profiling — Nsight Systems</h2>
+
+<ul>
+  <li><strong>CPU and GPU timelines:</strong> Shows when CPU threads and GPU operations execute.</li>
+  <li><strong>CUDA API calls:</strong> CPU-side calls that submit GPU operations, allocate memory, initiate transfers or synchronize execution.</li>
+  <li><strong>Kernel execution:</strong> Shows when individual kernels start, finish and how long they run.</li>
+  <li><strong>Kernel launch overhead:</strong> Overhead of submitting a kernel from the CPU to the GPU.</li>
+  <li><strong>CPU–GPU synchronization:</strong> CPU waiting for GPU operations to complete.</li>
+  <li><strong>Memory transfers:</strong> H2D (host to device), D2H (device to host) and D2D (device to device).</li>
+  <li><strong>Compute–communication overlap:</strong> Executing computation and data transfers simultaneously to hide communication latency.</li>
+  <li><strong>GPU idle gaps:</strong> Periods when no GPU kernels are executing.</li>
+  <li><strong>NVTX annotations:</strong> Custom markers that label operations such as scheduling, prefill, decode and KV transfer on the profiling timeline.</li>
+  <li><strong>Bottleneck identification:</strong> Determine whether execution is limited by computation, memory transfers, CPU overhead or synchronization.</li>
+  <li><strong>Nsight Systems:</strong> Where is time being spent across the entire system?</li>
+  <li><strong>Nsight Compute:</strong> Why is a specific GPU kernel slow?</li>
+</ul>
+
+<h2>7. vLLM Benchmarking and Observability</h2>
+
+<ul>
+  <li><strong><code>vllm bench serve</code>:</strong> Built-in benchmarking tool for measuring serving throughput and latency.</li>
+  <li><strong>Prometheus metrics:</strong> Engine-level metrics exposed through the <code>/metrics</code> endpoint.</li>
+  <li><strong>Running requests:</strong> Requests currently being processed by the engine.</li>
+  <li><strong>Waiting requests:</strong> Requests waiting for scheduling or resource availability.</li>
+  <li><strong>KV cache utilization:</strong> Percentage of available KV cache capacity currently occupied.</li>
+  <li><strong>Prefix cache hits and queries:</strong> Measures how many queried prompt tokens reuse existing KV blocks.</li>
+  <li><strong>Request preemption:</strong> A request is interrupted due to resource constraints, potentially requiring KV recomputation later.</li>
+  <li><strong>Scheduler overhead:</strong> CPU time spent selecting requests, allocating KV blocks and constructing batches.</li>
+</ul>
+
+<h2>8. Agent-Specific Measurement</h2>
+
+<ul>
+  <li><strong>Per-turn latency:</strong> Time taken to complete one LLM request within an agent's execution.</li>
+  <li><strong>Job completion time (JCT):</strong> Total time taken to complete an agent task, including LLM calls, tool calls, retries and waiting periods.</li>
+  <li><strong>Tool execution gaps:</strong> Periods between LLM requests when the agent executes tools or waits for external responses. KV cache may be evicted during these gaps.</li>
+  <li><strong>KV cache reuse across turns:</strong> Number or proportion of previously computed KV tokens reused when an agent resumes its conversation.</li>
+  <li><strong>Prefill recomputation:</strong> Previously processed tokens that must be computed again because their KV cache is unavailable.</li>
+  <li><strong>Cost per completed task:</strong> Total inference and tool execution cost divided by the number of successfully completed tasks.</li>
+  <li><strong>Multi-turn trace replay:</strong> Replay recorded agent requests, conversation histories and tool execution gaps against an inference engine.</li>
+  <li><strong>Session-level performance:</strong> Measure cumulative latency, cache reuse and resource consumption across an entire agent session.</li>
+  <li><strong>KV cache retention time:</strong> How long an agent's KV blocks remain available for reuse.</li>
+  <li><strong>Cache residency efficiency:</strong> Whether retained KV blocks are actually reused or unnecessarily occupy memory.</li>
+</ul>
+
+<p>For agentic inference, the objective is to minimize job completion time and cost per successful task while maintaining quality and satisfying SLOs.</p>

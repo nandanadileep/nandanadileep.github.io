@@ -1,5 +1,17 @@
 [
   {
+    "slug": "llm-inference-performance-measurement-benchmarking-and-profiling",
+    "category": "INFERENCE & PERFORMANCE",
+    "description": "Study notes on LLM inference metrics, load generation, queueing theory, benchmarking, statistical analysis, GPU profiling, vLLM observability, and agent workloads.",
+    "title": "LLM Inference: Performance Measurement, Benchmarking and Profiling",
+    "date": "2026-12-03",
+    "displayDate": "03 Dec 2026",
+    "dek": "How to measure inference latency, generate load, profile GPUs, and benchmark multi-turn agent workloads.",
+    "path": "/notes/llm-inference-performance-measurement-benchmarking-and-profiling/",
+    "hosted": true,
+    "collection": "notes"
+  },
+  {
     "slug": "vllm-v1-architecture-and-internals",
     "category": "INFERENCE & PERFORMANCE",
     "description": "A walkthrough of vLLM V1 from HTTP request to GPU execution, with worked examples of prefix caching, block allocation, model runners, and KV transfers.",
