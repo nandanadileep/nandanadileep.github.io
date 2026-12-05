@@ -59,6 +59,33 @@
  });
  contacts.querySelectorAll('a').forEach(link => link.addEventListener('click', () => setContact(false)));
  // Preserve links shared from the earlier single-page canvas and old homepage.
+ const toc = document.querySelector('.note-toc');
+ const read = document.querySelector('.note-read');
+ if(toc && read && 'IntersectionObserver' in window){
+  const links = [...toc.querySelectorAll('a[href^="#"]')];
+  const heads = links.map(link => document.getElementById(link.getAttribute('href').slice(1))).filter(Boolean);
+  const setCurrent = id => links.forEach(link => {
+   if(link.getAttribute('href') === '#' + id) link.setAttribute('aria-current', 'true');
+   else link.removeAttribute('aria-current');
+  });
+  if(heads.length){
+   const seen = new Map();
+   let observer;
+   const watch = () => {
+    observer?.disconnect();
+    const paneScrolls = getComputedStyle(read).overflowY !== 'visible';
+    observer = new IntersectionObserver(entries => {
+     entries.forEach(entry => seen.set(entry.target, entry.isIntersecting));
+     const current = heads.findLast(head => seen.get(head));
+     if(current) setCurrent(current.id);
+    }, {root: paneScrolls ? read : null, rootMargin: '0px 0px -62% 0px', threshold: [0, 1]});
+    heads.forEach(head => observer.observe(head));
+   };
+   setCurrent(heads[0].id);
+   watch();
+   matchMedia('(max-width:700px)').addEventListener('change', watch);
+  }
+ }
  const legacy = JSON.parse(document.querySelector('#legacy-routes').textContent);
  const fragment = location.hash.slice(1).replace(/\/\d+$/, '');
  if(location.pathname === '/' && fragment && legacy[fragment]) location.replace(legacy[fragment]);

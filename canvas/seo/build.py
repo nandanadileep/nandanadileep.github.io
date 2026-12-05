@@ -34,14 +34,13 @@ def writing_entries_markup(notes):
     for i, note in enumerate(notes, 1):
         extra = ' target="_blank" rel="noopener"' if note['path'].startswith('http') else ''
         is_learning_note = note.get('collection') == 'notes'
-        date = '' if is_learning_note else f'<time datetime="{note["date"]}">{escape(note["displayDate"])}</time>'
         footer = (
             f'<div class="writing-entry-bottom"><span>{escape(note["category"])}</span>{arrow}</div>'
             if not is_learning_note else ''
         )
         parts.append(
             f'<a class="writing-entry" href="{escape(note["path"], quote=True)}"{extra}>'
-            f'<div class="writing-entry-meta"><span>{i:02d}</span>{date}</div>'
+            f'<div class="writing-entry-meta"><span>{i:02d}</span></div>'
             f'<h3>{escape(note["title"])}</h3>'
             f'{footer}</a>'
         )
@@ -62,15 +61,52 @@ def fill_notes_index(section, notes):
     )
     replace_contents(section.find(cls='writing-entries'), writing_entries_markup(notes))
 
+def annotate_note_headings(body_html):
+    root = parse(body_html)
+    used = {node.attrs['id'] for node in root.nodes() if node.attrs.get('id')}
+    topics = []
+    for node in root.nodes():
+        if node.tag not in ('h2', 'h3'):
+            continue
+        label = node.text()
+        if not label:
+            continue
+        slug = node.attrs.get('id')
+        if not slug:
+            base = re.sub(r'[^a-z0-9]+', '-', label.lower()).strip('-') or 'section'
+            slug, n = base, 2
+            while slug in used:
+                slug = f'{base}-{n}'
+                n += 1
+            node.set('id', slug)
+        used.add(slug)
+        topics.append((node.tag, slug, label))
+    return root.html(), topics
+
+def note_topics_nav(topics):
+    if len(topics) < 2:
+        return ''
+    items = []
+    for tag, slug, label in topics:
+        sub = ' class="note-toc-sub"' if tag == 'h3' else ''
+        items.append(f'<a href="#{escape(slug, quote=True)}"{sub}>{escape(label)}</a>')
+    return (
+        '<nav class="note-toc" aria-label="Topics">'
+        '<p class="note-toc-label">Topics</p>'
+        + ''.join(items) + '</nav>'
+    )
+
 def note_article_markup(note, notes):
-    body = (SOURCE / 'notes' / 'bodies' / f"{note['slug']}.html").read_text().strip()
+    body, topics = annotate_note_headings(
+        (SOURCE / 'notes' / 'bodies' / f"{note['slug']}.html").read_text().strip()
+    )
     hosted = [item for item in notes if item['hosted'] and item.get('collection') == note.get('collection')]
     index_route, index_label = ('/notes/', 'Notes') if note.get('collection') == 'notes' else (NOTES_INDEX_ROUTE, 'Technical notes')
     index = hosted.index(note)
     previous, nxt = (hosted[index - 1] if index else None), (hosted[index + 1] if index + 1 < len(hosted) else None)
     dek = f'<p class="note-dek">{escape(note["dek"])}</p>' if note.get('dek') else ''
     medium = (
-        f' · <a href="{escape(note["medium"], quote=True)}" rel="noopener">Originally on Medium</a>'
+        f'<p class="note-byline"><a href="{escape(note["medium"], quote=True)}" rel="noopener">Originally on Medium</a></p>'
         if note.get('medium') else ''
     )
     pager = '<nav class="note-pager" aria-label="More notes">'
@@ -81,13 +117,16 @@ def note_article_markup(note, notes):
     if nxt:
         pager += f'<a href="{nxt["path"]}">Next<span>{escape(nxt["title"])}</span></a>'
     pager += '</nav>'
+    article_class = 'note-article has-toc' if len(topics) >= 2 else 'note-article'
     return (
-        '<section class="note-article" id="note" aria-labelledby="note-title">'
+        f'<section class="{article_class}" id="note" aria-labelledby="note-title">'
+        f'{note_topics_nav(topics)}'
+        '<div class="note-read">'
         f'<p class="note-back"><a href="{index_route}">{index_label}</a></p>'
         f'<p class="note-kicker">{escape(note["category"])}</p>'
         f'<h1 id="note-title">{escape(note["title"])}</h1>{dek}'
-        f'<p class="note-byline"><time datetime="{note["date"]}">{escape(note["displayDate"])}</time>{medium}</p>'
-        f'<div class="note-body">{body}</div>{pager}</section>'
+        f'{medium}'
+        f'<div class="note-body">{body}</div>{pager}</div></section>'
     )
 
 def build(output, origin):
