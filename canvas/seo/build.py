@@ -317,6 +317,7 @@ def build(output, origin):
         metadata = f'''<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{escape(title)}</title><meta name="description" content="{escape(description,quote=True)}">
 <meta name="robots" content="index,follow,max-image-preview:large"><meta name="author" content="Nandana Dileep">
+<meta name="google-site-verification" content="ei09DmVVSZSUnJfPhFEc9sBvPksd3MSU_f5wtFDOf4M" />
 <link rel="canonical" href="{origin}{route}"><link rel="icon" href="/favicon.ico" type="image/x-icon"><link rel="icon" href="/favicon.png" type="image/png"><link rel="apple-touch-icon" href="/favicon.png">
 <meta property="og:type" content="website"><meta property="og:site_name" content="Nandana Dileep">
 <meta property="og:title" content="{escape(title,quote=True)}"><meta property="og:description" content="{escape(description,quote=True)}">
@@ -386,6 +387,7 @@ def build(output, origin):
     replace_contents(notes_head, f'''<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{escape(notes_title)}</title><meta name="description" content="{escape(notes_description,quote=True)}">
 <meta name="robots" content="index,follow,max-image-preview:large"><meta name="author" content="Nandana Dileep">
+<meta name="google-site-verification" content="ei09DmVVSZSUnJfPhFEc9sBvPksd3MSU_f5wtFDOf4M" />
 <link rel="canonical" href="{origin}{notes_route}"><link rel="icon" href="/favicon.ico" type="image/x-icon"><link rel="icon" href="/favicon.png" type="image/png"><link rel="apple-touch-icon" href="/favicon.png">
 <meta property="og:type" content="website"><meta property="og:site_name" content="Nandana Dileep">
 <meta property="og:title" content="{escape(notes_title,quote=True)}"><meta property="og:description" content="{escape(notes_description,quote=True)}">
@@ -456,6 +458,7 @@ def build(output, origin):
         metadata = f'''<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{escape(title)}</title><meta name="description" content="{escape(description,quote=True)}">
 <meta name="robots" content="index,follow,max-image-preview:large"><meta name="author" content="Nandana Dileep">
+<meta name="google-site-verification" content="ei09DmVVSZSUnJfPhFEc9sBvPksd3MSU_f5wtFDOf4M" />
 <link rel="canonical" href="{origin}{route}"><link rel="icon" href="/favicon.ico" type="image/x-icon"><link rel="icon" href="/favicon.png" type="image/png"><link rel="apple-touch-icon" href="/favicon.png">
 <meta property="og:type" content="article"><meta property="og:site_name" content="Nandana Dileep">
 <meta property="og:title" content="{escape(title,quote=True)}"><meta property="og:description" content="{escape(description,quote=True)}">
